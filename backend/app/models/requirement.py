@@ -19,19 +19,19 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base
 
 
-class RequirementType(str, enum.Enum):
+class RequirementType(enum.StrEnum):
     FUNCTIONAL = "functional"
     NON_FUNCTIONAL = "non_functional"
 
 
-class RequirementPriority(str, enum.Enum):
+class RequirementPriority(enum.StrEnum):
     CRITICAL = "critical"
     HIGH = "high"
     MEDIUM = "medium"
     LOW = "low"
 
 
-class RequirementReviewStatus(str, enum.Enum):
+class RequirementReviewStatus(enum.StrEnum):
     PENDING = "pending"
     APPROVED = "approved"
     REJECTED = "rejected"
