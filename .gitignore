@@ -41,3 +41,6 @@ htmlcov/
 
 # Build artifacts
 build/
+
+# Local uploaded documents
+storage/

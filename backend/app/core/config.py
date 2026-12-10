@@ -25,6 +25,8 @@ class Settings(BaseSettings):
 
     OPENAI_API_KEY: str = ""
 
+    DOCUMENT_STORAGE_PATH: str = "storage/documents"
+    MAX_DOCUMENT_SIZE_MB: int = 20
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
