@@ -20,3 +20,11 @@ class DocumentResponse(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+class DocumentProcessingResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    status: DocumentStatus
+    extracted_text: str | None
+    failure_reason: str | None

@@ -20,6 +20,8 @@ dependencies = [
     "python-multipart",
     "email-validator",
     "httpx",
+    "PyMuPDF",
+    "python-docx",
 ]
 
 [project.optional-dependencies]
