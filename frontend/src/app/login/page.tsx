@@ -1,9 +1,12 @@
-
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, LockKeyhole, ArrowRight } from "lucide-react";
+import { getAccessToken, saveAccessToken } from "@/lib/api";
+
+const API_URL =
+  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -13,31 +16,53 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  async function handleLogin(e: React.FormEvent) {
+  useEffect(() => {
+    if (getAccessToken()) {
+      router.replace("/");
+    }
+  }, [router]);
+
+  async function handleLogin(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
     setLoading(true);
     setError("");
 
     try {
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/auth/login`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            email,
-            password,
-          }),
-        }
-      );
+      const response = await fetch(`${API_URL}/auth/login`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          username: email.trim(),
+          password,
+        }),
+      });
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.detail || "Login failed");
+        const detail = data.detail;
+
+        if (Array.isArray(detail)) {
+          throw new Error(
+            detail
+              .map((item: { loc?: unknown[]; msg?: string }) => {
+                const field =
+                  Array.isArray(item.loc) && item.loc.length > 1
+                    ? item.loc.slice(1).join(".")
+                    : "field";
+
+                return `${field}: ${item.msg ?? "Invalid value"}`;
+              })
+              .join("; ")
+          );
+        }
+
+        throw new Error(
+          typeof detail === "string" ? detail : "Login failed"
+        );
       }
 
       const token =
@@ -49,9 +74,8 @@ export default function LoginPage() {
         throw new Error("Backend did not return an access token");
       }
 
-      localStorage.setItem("access_token", token);
-
-      router.push("/projects");
+      saveAccessToken(token);
+      router.replace("/");
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Something went wrong"
@@ -104,7 +128,7 @@ export default function LoginPage() {
           />
 
           {error && (
-            <div className="mb-5 rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-400">
+            <div className="mb-5 whitespace-pre-line rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-400">
               {error}
             </div>
           )}

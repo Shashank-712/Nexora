@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
@@ -8,9 +9,11 @@ import {
   Search,
   Loader2,
   ArrowUpRight,
+  ArrowLeft,
   X,
+  LogOut,
 } from "lucide-react";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, getAccessToken, logout } from "@/lib/api";
 
 interface Project {
   id: number;
@@ -34,6 +37,7 @@ export default function ProjectsPage() {
   const [search, setSearch] = useState("");
   const [modal, setModal] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -62,13 +66,22 @@ export default function ProjectsPage() {
   }
 
   useEffect(() => {
-    loadProjects();
-  }, []);
+    if (!getAccessToken()) {
+      router.replace("/login");
+      return;
+    }
+
+    setAuthenticated(true);
+    void loadProjects();
+  }, [router]);
 
   async function createProject(e: React.FormEvent) {
     e.preventDefault();
 
-    if (!workspaceId) return;
+    if (!workspaceId) {
+      setError("Configure NEXT_PUBLIC_WORKSPACE_ID in .env.local");
+      return;
+    }
 
     try {
       setCreating(true);
@@ -100,9 +113,29 @@ export default function ProjectsPage() {
     project.name.toLowerCase().includes(search.toLowerCase())
   );
 
+  if (!authenticated) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#09090d] text-white">
+        <Loader2 className="animate-spin text-violet-400" />
+        <span className="ml-3 text-sm text-zinc-400">
+          Checking session...
+        </span>
+      </main>
+    );
+  }
+
   return (
     <main className="min-h-screen bg-[#09090d] p-6 text-white sm:p-10">
       <div className="mx-auto max-w-7xl">
+        {/* Back to Dashboard */}
+        <button
+          onClick={() => router.push("/")}
+          className="mb-6 inline-flex items-center gap-2 text-sm text-zinc-400 transition hover:text-violet-400"
+        >
+          <ArrowLeft size={16} />
+          Back to Dashboard
+        </button>
+
         <div className="mb-10 flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="mb-2 text-sm text-violet-400">
@@ -114,13 +147,23 @@ export default function ProjectsPage() {
             </p>
           </div>
 
-          <button
-            onClick={() => setModal(true)}
-            className="flex items-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-medium hover:bg-violet-500"
-          >
-            <Plus size={17} />
-            New Project
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={logout}
+              className="flex items-center gap-2 rounded-xl border border-white/10 px-4 py-3 text-sm text-zinc-400 transition hover:bg-white/5 hover:text-white"
+            >
+              <LogOut size={16} />
+              Logout
+            </button>
+
+            <button
+              onClick={() => setModal(true)}
+              className="flex items-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-medium hover:bg-violet-500"
+            >
+              <Plus size={17} />
+              New Project
+            </button>
+          </div>
         </div>
 
         <div className="mb-6 flex items-center gap-3 rounded-xl border border-white/[0.08] bg-[#111118] px-4 py-3">
@@ -143,7 +186,10 @@ export default function ProjectsPage() {
         {error && (
           <div className="mb-6 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-400">
             {error}
-            <button onClick={loadProjects} className="ml-3 underline">
+            <button
+              onClick={() => void loadProjects()}
+              className="ml-3 underline"
+            >
               Retry
             </button>
           </div>
@@ -151,7 +197,10 @@ export default function ProjectsPage() {
 
         {!loading && !error && filteredProjects.length === 0 && (
           <div className="rounded-2xl border border-white/[0.07] bg-[#111118] py-20 text-center">
-            <FolderKanban className="mx-auto mb-4 text-zinc-600" size={36} />
+            <FolderKanban
+              className="mx-auto mb-4 text-zinc-600"
+              size={36}
+            />
             <h2 className="text-lg font-medium">No projects found</h2>
             <p className="mt-2 text-sm text-zinc-500">
               Create a project to get started with Nexora.
@@ -185,7 +234,9 @@ export default function ProjectsPage() {
               </p>
 
               <div className="mt-6 flex items-center justify-between border-t border-white/[0.07] pt-4">
-                <span className="text-xs text-zinc-500">{project.status}</span>
+                <span className="text-xs text-zinc-500">
+                  {project.status}
+                </span>
                 <span className="text-xs text-zinc-600">
                   {new Date(project.created_at).toLocaleDateString()}
                 </span>
@@ -202,7 +253,10 @@ export default function ProjectsPage() {
             >
               <div className="mb-6 flex items-center justify-between">
                 <h2 className="text-xl font-semibold">Create Project</h2>
-                <button type="button" onClick={() => setModal(false)}>
+                <button
+                  type="button"
+                  onClick={() => setModal(false)}
+                >
                   <X size={20} className="text-zinc-500" />
                 </button>
               </div>
@@ -233,7 +287,9 @@ export default function ProjectsPage() {
                 disabled={creating}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 py-3 text-sm font-medium hover:bg-violet-500 disabled:opacity-50"
               >
-                {creating && <Loader2 size={16} className="animate-spin" />}
+                {creating && (
+                  <Loader2 size={16} className="animate-spin" />
+                )}
                 {creating ? "Creating..." : "Create Project"}
               </button>
             </form>
