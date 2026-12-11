@@ -15,6 +15,8 @@ import {
   ChevronDown,
   ChevronUp,
   Pencil,
+  Eye,
+  History,
   Check,
   X,
 } from "lucide-react";
@@ -60,6 +62,25 @@ interface RequirementItem {
   updated_at: string;
 }
 
+interface RequirementHistoryItem {
+  id: number;
+  requirement_id: number;
+  changed_by_id: number;
+  change_type: string;
+  previous_values: Record<string, unknown>;
+  new_values: Record<string, unknown>;
+  created_at: string;
+}
+
+function uniqueRequirements(items: RequirementItem[]): RequirementItem[] {
+  const seen = new Set<number>();
+  return items.filter((item) => {
+    if (seen.has(item.id)) return false;
+    seen.add(item.id);
+    return true;
+  });
+}
+
 export default function ProjectDetailsClient({
   projectId,
 }: {
@@ -81,6 +102,13 @@ export default function ProjectDetailsClient({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [savingId, setSavingId] = useState<number | null>(null);
   const [reviewingId, setReviewingId] = useState<number | null>(null);
+  const [detailRequirement, setDetailRequirement] = useState<RequirementItem | null>(null);
+  const [historyRequirement, setHistoryRequirement] = useState<RequirementItem | null>(null);
+  const [requirementHistory, setRequirementHistory] = useState<RequirementHistoryItem[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const [requirementFilter, setRequirementFilter] = useState("all");
+  const [requirementSearch, setRequirementSearch] = useState("");
 
   const [editForm, setEditForm] = useState({
     title: "",
@@ -104,7 +132,7 @@ export default function ProjectDetailsClient({
 
       setProject(projectData);
       setDocuments(documentData);
-      setRequirements(requirementData);
+      setRequirements(uniqueRequirements(requirementData));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load project");
     } finally {
@@ -196,7 +224,7 @@ export default function ProjectDetailsClient({
 
       setRequirements((prev) => {
         const otherDocs = prev.filter((req) => req.document_id !== documentId);
-        return [...otherDocs, ...extracted];
+        return uniqueRequirements([...otherDocs, ...extracted]);
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Requirement extraction failed");
@@ -266,6 +294,43 @@ export default function ProjectDetailsClient({
     }
   }
 
+  async function openRequirementHistory(req: RequirementItem) {
+    setHistoryRequirement(req);
+    setRequirementHistory([]);
+    setHistoryError("");
+    setHistoryLoading(true);
+
+    try {
+      const history = await apiFetch<RequirementHistoryItem[]>(
+        `/requirements/${req.id}/history`
+      );
+      setRequirementHistory(history);
+    } catch (err) {
+      setHistoryError(
+        err instanceof Error ? err.message : "Failed to load requirement history"
+      );
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
+
+  function formatHistoryValue(value: unknown): string {
+    if (value === null || value === undefined || value === "") return "—";
+    if (typeof value === "object") return JSON.stringify(value, null, 2);
+    return String(value).replaceAll("_", " ");
+  }
+
+  const historyFields = [
+    ["title", "Title"],
+    ["description", "Description"],
+    ["requirement_type", "Type"],
+    ["priority", "Priority"],
+    ["review_status", "Review status"],
+    ["confidence_score", "Confidence"],
+    ["source_page", "Source page"],
+    ["source_text", "Source evidence"],
+  ] as const;
+
   const totalSize = (bytes: number) =>
     bytes < 1024 * 1024
       ? `${(bytes / 1024).toFixed(1)} KB`
@@ -296,20 +361,19 @@ export default function ProjectDetailsClient({
   return (
     <main className="min-h-screen bg-[#09090d] p-6 text-white sm:p-10">
       <div className="mx-auto max-w-6xl">
-        <div className="mb-8 flex flex-wrap items-center gap-5">
+        <div className="mb-8 flex flex-wrap items-center gap-3">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 text-zinc-400 transition hover:text-violet-400"
+            className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-4 py-2 text-sm text-zinc-400 transition hover:border-white/20 hover:text-white"
           >
-            <LayoutDashboard size={17} />
+            <LayoutDashboard size={16} />
             Back to Dashboard
           </Link>
-
           <Link
             href="/projects"
-            className="inline-flex items-center gap-2 text-zinc-400 transition hover:text-violet-400"
+            className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-4 py-2 text-sm text-zinc-400 transition hover:border-white/20 hover:text-white"
           >
-            <ArrowLeft size={17} />
+            <ArrowLeft size={16} />
             Back to Projects
           </Link>
         </div>
@@ -332,13 +396,11 @@ export default function ProjectDetailsClient({
           </p>
         </section>
 
-        <section className="mb-10 grid gap-4 sm:grid-cols-3">
+        <section className="mb-10 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <Stat label="Documents" value={documents.length} />
           <Stat label="Requirements" value={requirements.length} />
-          <Stat
-            label="Approved"
-            value={requirements.filter((r) => r.review_status === "approved").length}
-          />
+          <Stat label="Pending Review" value={requirements.filter((r) => r.review_status === "pending").length} />
+          <Stat label="Approved" value={requirements.filter((r) => r.review_status === "approved").length} />
         </section>
 
         {error && (
@@ -482,18 +544,38 @@ export default function ProjectDetailsClient({
         </section>
 
         <section className="rounded-2xl border border-white/[0.08] bg-[#111118] p-6">
-          <div className="mb-6 flex items-center justify-between">
+          <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="text-2xl font-semibold">Extracted Requirements</h2>
               <p className="mt-2 text-sm text-zinc-500">
-                AI-generated requirements ready for review.
+                Inspect AI results, verify source evidence, and approve or reject each requirement.
               </p>
             </div>
-
-            <span className="rounded-full border border-white/10 px-3 py-1 text-sm text-zinc-400">
+            <span className="w-fit rounded-full border border-white/10 px-3 py-1 text-sm text-zinc-400">
               {requirements.length} total
             </span>
           </div>
+
+          {requirements.length > 0 && (
+            <div className="mb-5 grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px]">
+              <input
+                value={requirementSearch}
+                onChange={(e) => setRequirementSearch(e.target.value)}
+                placeholder="Search requirement key, title, or description..."
+                className="w-full rounded-lg border border-white/10 bg-[#09090d] px-4 py-3 text-sm text-white outline-none transition placeholder:text-zinc-600 focus:border-violet-500"
+              />
+              <select
+                value={requirementFilter}
+                onChange={(e) => setRequirementFilter(e.target.value)}
+                className="rounded-lg border border-white/10 bg-[#09090d] px-4 py-3 text-sm text-white outline-none focus:border-violet-500"
+              >
+                <option value="all">All statuses</option>
+                <option value="pending">Pending review</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+              </select>
+            </div>
+          )}
 
           {requirements.length === 0 ? (
             <div className="rounded-xl border border-dashed border-white/10 py-12 text-center text-sm text-zinc-500">
@@ -501,7 +583,13 @@ export default function ProjectDetailsClient({
             </div>
           ) : (
             <div className="space-y-3">
-              {requirements.map((req) => (
+              {requirements
+                .filter((req) => requirementFilter === "all" || req.review_status === requirementFilter)
+                .filter((req) => {
+                  const query = requirementSearch.trim().toLowerCase();
+                  return !query || `${req.requirement_key} ${req.title} ${req.description}`.toLowerCase().includes(query);
+                })
+                .map((req) => (
                 <article
                   key={req.id}
                   className="rounded-xl border border-white/[0.07] bg-[#09090d] p-5"
@@ -630,6 +718,20 @@ export default function ProjectDetailsClient({
 
                       <div className="mt-5 flex flex-wrap gap-2">
                         <button
+                          onClick={() => setDetailRequirement(req)}
+                          className="inline-flex items-center gap-2 rounded-lg border border-violet-500/30 px-3 py-2 text-sm text-violet-300 hover:bg-violet-500/10"
+                        >
+                          <Eye size={14} />
+                          Details & Source
+                        </button>
+                        <button
+                          onClick={() => void openRequirementHistory(req)}
+                          className="inline-flex items-center gap-2 rounded-lg border border-sky-500/30 px-3 py-2 text-sm text-sky-300 hover:bg-sky-500/10"
+                        >
+                          <History size={14} />
+                          History
+                        </button>
+                        <button
                           onClick={() => startEditing(req)}
                           disabled={reviewingId === req.id}
                           className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm text-zinc-300 hover:bg-white/5 disabled:opacity-50"
@@ -672,9 +774,248 @@ export default function ProjectDetailsClient({
                   )}
                 </article>
               ))}
+              {requirements
+                .filter((req) => requirementFilter === "all" || req.review_status === requirementFilter)
+                .filter((req) => {
+                  const query = requirementSearch.trim().toLowerCase();
+                  return !query || `${req.requirement_key} ${req.title} ${req.description}`.toLowerCase().includes(query);
+                }).length === 0 && (
+                  <div className="rounded-xl border border-dashed border-white/10 py-10 text-center text-sm text-zinc-500">
+                    No requirements match the current search or status filter.
+                  </div>
+                )}
             </div>
           )}
         </section>
+
+        {historyRequirement && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="requirement-history-title"
+            onClick={() => setHistoryRequirement(null)}
+          >
+            <section
+              className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-white/10 bg-[#111118] p-6 shadow-2xl sm:p-8"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-sm font-semibold text-sky-400">
+                    {historyRequirement.requirement_key} · Audit Trail
+                  </p>
+                  <h2 id="requirement-history-title" className="mt-2 text-2xl font-semibold">
+                    Requirement History
+                  </h2>
+                  <p className="mt-2 text-sm text-zinc-400">
+                    {historyRequirement.title}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setHistoryRequirement(null)}
+                  aria-label="Close requirement history"
+                  className="rounded-lg border border-white/10 p-2 text-zinc-400 hover:bg-white/5 hover:text-white"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="mt-6 rounded-xl border border-white/[0.08] bg-[#09090d] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-xs text-zinc-500">Current status</span>
+                  <span className="rounded-full border border-white/10 px-3 py-1 text-xs text-zinc-300">
+                    {historyRequirement.review_status}
+                  </span>
+                </div>
+                <p className="mt-3 text-sm font-medium text-white">
+                  {historyRequirement.title}
+                </p>
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-zinc-400">
+                  {historyRequirement.description}
+                </p>
+              </div>
+
+              {historyLoading && (
+                <div className="flex items-center justify-center gap-3 py-12 text-sm text-zinc-400">
+                  <Loader2 size={18} className="animate-spin" />
+                  Loading change history...
+                </div>
+              )}
+
+              {historyError && (
+                <div className="mt-5 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-400">
+                  {historyError}
+                  <button
+                    onClick={() => void openRequirementHistory(historyRequirement)}
+                    className="ml-3 underline"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+
+              {!historyLoading && !historyError && requirementHistory.length === 0 && (
+                <div className="mt-6 rounded-xl border border-dashed border-white/10 py-12 text-center">
+                  <History size={30} className="mx-auto mb-3 text-zinc-600" />
+                  <p className="font-medium text-zinc-300">No history recorded yet</p>
+                  <p className="mt-2 text-sm text-zinc-500">
+                    Changes made after history tracking was enabled will appear here.
+                  </p>
+                </div>
+              )}
+
+              {!historyLoading && requirementHistory.length > 0 && (
+                <div className="mt-6 space-y-4">
+                  <p className="text-xs uppercase tracking-wider text-zinc-500">
+                    {requirementHistory.length} recorded change{requirementHistory.length === 1 ? "" : "s"}
+                  </p>
+                  {requirementHistory.map((entry) => (
+                    <article
+                      key={entry.id}
+                      className="relative rounded-xl border border-white/[0.08] bg-[#09090d] p-5"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <span className="inline-flex rounded-full border border-sky-500/30 bg-sky-500/10 px-3 py-1 text-xs text-sky-300">
+                            {entry.change_type.replaceAll("_", " ")}
+                          </span>
+                          <p className="mt-3 text-sm text-zinc-300">
+                            Changed by user #{entry.changed_by_id}
+                          </p>
+                        </div>
+                        <time className="text-xs text-zinc-500">
+                          {new Date(entry.created_at).toLocaleString()}
+                        </time>
+                      </div>
+
+                      <div className="mt-5 space-y-3">
+                        {historyFields
+                          .filter(([field]) =>
+                            field in (entry.previous_values ?? {}) ||
+                            field in (entry.new_values ?? {})
+                          )
+                          .map(([field, label]) => {
+                            const previous = entry.previous_values?.[field];
+                            const next = entry.new_values?.[field];
+                            return (
+                              <div
+                                key={`${entry.id}-${field}`}
+                                className="grid gap-2 rounded-lg border border-white/[0.05] bg-[#111118] p-3 sm:grid-cols-2"
+                              >
+                                <div className="min-w-0">
+                                  <p className="mb-1 text-xs text-zinc-500">{label} · Before</p>
+                                  <pre className="whitespace-pre-wrap break-words text-xs leading-5 text-zinc-400">
+                                    {formatHistoryValue(previous)}
+                                  </pre>
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="mb-1 text-xs text-emerald-400">{label} · After</p>
+                                  <pre className="whitespace-pre-wrap break-words text-xs leading-5 text-zinc-300">
+                                    {formatHistoryValue(next)}
+                                  </pre>
+                                </div>
+                              </div>
+                            );
+                          })}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+
+              <div className="mt-6 flex justify-end">
+                <button
+                  onClick={() => setHistoryRequirement(null)}
+                  className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium hover:bg-violet-500"
+                >
+                  Close history
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {detailRequirement && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="requirement-detail-title"
+            onClick={() => setDetailRequirement(null)}
+          >
+            <section
+              className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-white/10 bg-[#111118] p-6 shadow-2xl sm:p-8"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-sm font-semibold text-violet-400">
+                    {detailRequirement.requirement_key} · Requirement Details
+                  </p>
+                  <h2 id="requirement-detail-title" className="mt-2 text-2xl font-semibold">
+                    {detailRequirement.title}
+                  </h2>
+                </div>
+                <button
+                  onClick={() => setDetailRequirement(null)}
+                  aria-label="Close requirement details"
+                  className="rounded-lg border border-white/10 p-2 text-zinc-400 hover:bg-white/5 hover:text-white"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="mt-5 flex flex-wrap gap-2 text-xs">
+                {[detailRequirement.requirement_type.replaceAll("_", " "), detailRequirement.priority, detailRequirement.review_status].map((label, index) => (
+                  <span key={`${detailRequirement.id}-meta-${index}`} className="rounded-full border border-white/10 px-3 py-1.5 text-zinc-300">
+                    {label}
+                  </span>
+                ))}
+                {detailRequirement.confidence_score !== null && (
+                  <span className="rounded-full border border-violet-500/30 px-3 py-1.5 text-violet-300">
+                    {Math.round(detailRequirement.confidence_score * 100)}% confidence
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-6">
+                <h3 className="text-sm font-medium text-zinc-300">Requirement description</h3>
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-zinc-400">
+                  {detailRequirement.description || "No description provided."}
+                </p>
+              </div>
+
+              <div className="mt-6 rounded-xl border border-white/[0.08] bg-[#09090d] p-4">
+                <div className="flex items-center gap-2 text-sm font-medium text-zinc-300">
+                  <FileText size={16} className="text-violet-400" /> Source traceability
+                </div>
+                <p className="mt-3 text-sm text-zinc-400">
+                  Document: {documents.find((doc) => doc.id === detailRequirement.document_id)?.original_filename || `Document #${detailRequirement.document_id}`}
+                </p>
+                <p className="mt-1 text-sm text-zinc-500">
+                  Source page: {detailRequirement.source_page ?? "Not available"}
+                </p>
+                <blockquote className="mt-4 whitespace-pre-wrap border-l-2 border-violet-500/50 pl-4 text-sm leading-6 text-zinc-400">
+                  {detailRequirement.source_text || "Source excerpt was not provided for this requirement."}
+                </blockquote>
+              </div>
+
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-500">
+                <span>Created: {new Date(detailRequirement.created_at).toLocaleString()}</span>
+                <span>Updated: {new Date(detailRequirement.updated_at).toLocaleString()}</span>
+              </div>
+              <div className="mt-6 flex justify-end">
+                <button
+                  onClick={() => setDetailRequirement(null)}
+                  className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium hover:bg-violet-500"
+                >
+                  Close details
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
       </div>
     </main>
   );

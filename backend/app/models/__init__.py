@@ -6,6 +6,7 @@ from app.models.requirement import (
     RequirementReviewStatus,
     RequirementType,
 )
+from app.models.requirement_history import RequirementHistory
 from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceMember
 
@@ -20,4 +21,5 @@ __all__ = [
     "RequirementType",
     "RequirementPriority",
     "RequirementReviewStatus",
+    "RequirementHistory",
 ]
