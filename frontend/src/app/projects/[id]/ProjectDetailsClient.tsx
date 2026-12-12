@@ -118,6 +118,14 @@ interface RequirementHistoryItem {
   created_at: string;
 }
 
+interface RequirementImprovement {
+  improved_title: string;
+  improved_description: string;
+  acceptance_criteria: string[];
+  test_scenarios: string[];
+  rationale: string;
+}
+
 function uniqueRequirements(items: RequirementItem[]): RequirementItem[] {
   const seen = new Set<number>();
   return items.filter((item) => {
@@ -153,6 +161,17 @@ export default function ProjectDetailsClient({
   const [requirementHistory, setRequirementHistory] = useState<RequirementHistoryItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
+
+  const [improvingRequirement, setImprovingRequirement] = useState<RequirementItem | null>(null);
+  const [improvement, setImprovement] = useState<RequirementImprovement | null>(null);
+  const [improvementLoading, setImprovementLoading] = useState(false);
+  const [improvementSaving, setImprovementSaving] = useState(false);
+  const [improvementError, setImprovementError] = useState("");
+  const [improvementForm, setImprovementForm] = useState({
+    title: "",
+    description: "",
+  });
+
   const [requirementFilter, setRequirementFilter] = useState("all");
   const [requirementSearch, setRequirementSearch] = useState("");
 
@@ -355,6 +374,62 @@ export default function ProjectDetailsClient({
       setError(err instanceof Error ? err.message : "Requirement update failed");
     } finally {
       setSavingId(null);
+    }
+  }
+
+  async function generateImprovement(req: RequirementItem) {
+    setImprovingRequirement(req);
+    setImprovement(null);
+    setImprovementError("");
+    setImprovementForm({ title: req.title, description: req.description });
+    setImprovementLoading(true);
+
+    try {
+      const result = await apiFetch<RequirementImprovement>(
+        `/requirements/${req.id}/improve`,
+        { method: "POST" }
+      );
+
+      setImprovement(result);
+      setImprovementForm({
+        title: result.improved_title,
+        description: result.improved_description,
+      });
+    } catch (err) {
+      setImprovementError(
+        err instanceof Error ? err.message : "AI requirement improvement failed"
+      );
+    } finally {
+      setImprovementLoading(false);
+    }
+  }
+
+  async function applyImprovement() {
+    if (!improvingRequirement) return;
+
+    try {
+      setImprovementSaving(true);
+      setImprovementError("");
+
+      const updated = await apiFetch<RequirementItem>(
+        `/requirements/${improvingRequirement.id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(improvementForm),
+        }
+      );
+
+      setRequirements((prev) =>
+        prev.map((req) => (req.id === updated.id ? updated : req))
+      );
+      setImprovingRequirement(null);
+      setImprovement(null);
+    } catch (err) {
+      setImprovementError(
+        err instanceof Error ? err.message : "Could not apply the AI improvement"
+      );
+    } finally {
+      setImprovementSaving(false);
     }
   }
 
@@ -900,6 +975,18 @@ export default function ProjectDetailsClient({
                           History
                         </button>
                         <button
+                          onClick={() => void generateImprovement(req)}
+                          disabled={improvementLoading}
+                          className="inline-flex items-center gap-2 rounded-lg border border-amber-500/30 px-3 py-2 text-sm text-amber-300 hover:bg-amber-500/10 disabled:opacity-50"
+                        >
+                          {improvementLoading && improvingRequirement?.id === req.id ? (
+                            <Loader2 size={14} className="animate-spin" />
+                          ) : (
+                            <Sparkles size={14} />
+                          )}
+                          AI Improve
+                        </button>
+                        <button
                           onClick={() => startEditing(req)}
                           disabled={reviewingId === req.id}
                           className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm text-zinc-300 hover:bg-white/5 disabled:opacity-50"
@@ -1210,6 +1297,149 @@ export default function ProjectDetailsClient({
                   className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium hover:bg-violet-500"
                 >
                   Close history
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {improvingRequirement && (
+          <div
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="requirement-improvement-title"
+            onClick={() => {
+              if (!improvementSaving) {
+                setImprovingRequirement(null);
+                setImprovement(null);
+                setImprovementError("");
+              }
+            }}
+          >
+            <section
+              className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-amber-500/20 bg-[#111118] p-6 shadow-2xl sm:p-8"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-sm font-semibold text-amber-300">
+                    {improvingRequirement.requirement_key} · AI Requirement Improvement
+                  </p>
+                  <h2 id="requirement-improvement-title" className="mt-2 text-2xl font-semibold">
+                    Review AI-generated draft
+                  </h2>
+                  <p className="mt-2 text-sm leading-6 text-zinc-400">
+                    Nexora will not change the requirement until you choose Apply. Review and edit the draft first.
+                  </p>
+                </div>
+                <button
+                  onClick={() => {
+                    if (!improvementSaving) {
+                      setImprovingRequirement(null);
+                      setImprovement(null);
+                      setImprovementError("");
+                    }
+                  }}
+                  disabled={improvementSaving}
+                  aria-label="Close AI improvement"
+                  className="rounded-lg border border-white/10 p-2 text-zinc-400 hover:bg-white/5 hover:text-white disabled:opacity-50"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="mt-6 grid gap-4 sm:grid-cols-2">
+                <div className="rounded-xl border border-white/10 bg-[#09090d] p-4">
+                  <p className="mb-2 text-xs uppercase tracking-wide text-zinc-500">Original title</p>
+                  <p className="text-sm font-medium text-zinc-300">{improvingRequirement.title}</p>
+                  <p className="mb-2 mt-4 text-xs uppercase tracking-wide text-zinc-500">Original description</p>
+                  <p className="whitespace-pre-wrap text-sm leading-6 text-zinc-400">{improvingRequirement.description}</p>
+                </div>
+
+                <div className="space-y-3">
+                  <label className="block text-sm font-medium text-zinc-300">
+                    Improved title
+                    <input
+                      value={improvementForm.title}
+                      onChange={(event) => setImprovementForm((form) => ({ ...form, title: event.target.value }))}
+                      maxLength={255}
+                      className="mt-2 w-full rounded-lg border border-white/10 bg-[#09090d] px-3 py-2 text-white outline-none focus:border-amber-500"
+                    />
+                  </label>
+                  <label className="block text-sm font-medium text-zinc-300">
+                    Improved description
+                    <textarea
+                      value={improvementForm.description}
+                      onChange={(event) => setImprovementForm((form) => ({ ...form, description: event.target.value }))}
+                      rows={7}
+                      maxLength={5000}
+                      className="mt-2 w-full rounded-lg border border-white/10 bg-[#09090d] px-3 py-2 text-white outline-none focus:border-amber-500"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {improvementLoading && (
+                <div className="mt-6 flex items-center gap-3 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-sm text-amber-200">
+                  <Loader2 size={18} className="animate-spin" />
+                  Gemini is preparing an improved requirement draft...
+                </div>
+              )}
+
+              {improvementError && (
+                <div className="mt-5 flex items-start gap-3 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-300">
+                  <AlertCircle size={16} className="mt-0.5 shrink-0" />
+                  <span>{improvementError}</span>
+                </div>
+              )}
+
+              {improvement && (
+                <div className="mt-6 grid gap-4 md:grid-cols-3">
+                  <div className="rounded-xl border border-white/10 bg-[#09090d] p-4">
+                    <h3 className="font-semibold text-emerald-300">Acceptance criteria</h3>
+                    <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-6 text-zinc-300">
+                      {improvement.acceptance_criteria.map((item, index) => (
+                        <li key={`criteria-${index}`}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-[#09090d] p-4">
+                    <h3 className="font-semibold text-sky-300">Test scenarios</h3>
+                    <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-6 text-zinc-300">
+                      {improvement.test_scenarios.map((item, index) => (
+                        <li key={`scenario-${index}`}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-[#09090d] p-4">
+                    <h3 className="font-semibold text-violet-300">AI rationale</h3>
+                    <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-zinc-300">{improvement.rationale}</p>
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-6 flex flex-wrap justify-end gap-3">
+                <button
+                  onClick={() => {
+                    if (!improvementSaving) {
+                      setImprovingRequirement(null);
+                      setImprovement(null);
+                      setImprovementError("");
+                    }
+                  }}
+                  disabled={improvementSaving}
+                  className="rounded-lg border border-white/10 px-4 py-2 text-sm text-zinc-300 hover:bg-white/5 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => void applyImprovement()}
+                  disabled={!improvement || improvementLoading || improvementSaving || !improvementForm.title.trim() || !improvementForm.description.trim()}
+                  className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {improvementSaving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
+                  {improvementSaving ? "Applying..." : "Apply improvement"}
                 </button>
               </div>
             </section>
