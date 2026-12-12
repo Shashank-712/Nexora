@@ -9,6 +9,7 @@ from app.models.requirement import (
 from app.models.requirement_history import RequirementHistory
 from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceMember
+from app.models.requirement_intelligence import RequirementIntelligenceReport
 
 __all__ = [
     "User",
@@ -22,4 +23,5 @@ __all__ = [
     "RequirementPriority",
     "RequirementReviewStatus",
     "RequirementHistory",
+    "RequirementIntelligenceReport",
 ]

@@ -1,9 +1,11 @@
+
 from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
     auth,
     documents,
     health,
+    intelligence,
     projects,
     requirement_review,
     requirements,
@@ -23,3 +25,4 @@ api_router.include_router(documents.router)
 api_router.include_router(document_processing_router)
 api_router.include_router(requirements.router)
 api_router.include_router(requirement_review.router)
+api_router.include_router(intelligence.router)

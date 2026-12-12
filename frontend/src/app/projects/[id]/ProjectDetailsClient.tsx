@@ -12,6 +12,9 @@ import {
   AlertCircle,
   ScanText,
   BrainCircuit,
+  Sparkles,
+  ShieldAlert,
+  SearchCheck,
   ChevronDown,
   ChevronUp,
   Pencil,
@@ -62,6 +65,49 @@ interface RequirementItem {
   updated_at: string;
 }
 
+
+interface IntelligenceFinding {
+  requirement_id: number;
+  requirement_key: string;
+  category: string;
+  severity: string;
+  title: string;
+  explanation: string;
+  evidence: string;
+  recommendation: string;
+}
+
+interface RequirementQuality {
+  requirement_id: number;
+  requirement_key: string;
+  clarity: number;
+  testability: number;
+  completeness: number;
+  specificity: number;
+  total: number;
+  rationale: string;
+  improvement_suggestion: string;
+}
+
+interface IntelligenceResults {
+  overall_score: number;
+  summary: string;
+  findings: IntelligenceFinding[];
+  quality_scores: RequirementQuality[];
+  analyzed_requirement_ids: number[];
+}
+
+interface IntelligenceReport {
+  id: number;
+  project_id: number;
+  created_by_id: number | null;
+  model_name: string;
+  overall_score: number;
+  summary: string;
+  results: IntelligenceResults;
+  created_at: string;
+}
+
 interface RequirementHistoryItem {
   id: number;
   requirement_id: number;
@@ -110,6 +156,12 @@ export default function ProjectDetailsClient({
   const [requirementFilter, setRequirementFilter] = useState("all");
   const [requirementSearch, setRequirementSearch] = useState("");
 
+  const [intelligenceReports, setIntelligenceReports] = useState<IntelligenceReport[]>([]);
+  const [intelligenceLoading, setIntelligenceLoading] = useState(false);
+  const [intelligenceRunning, setIntelligenceRunning] = useState(false);
+  const [intelligenceError, setIntelligenceError] = useState("");
+  const [selectedIntelligenceReport, setSelectedIntelligenceReport] = useState<IntelligenceReport | null>(null);
+
   const [editForm, setEditForm] = useState({
     title: "",
     description: "",
@@ -148,7 +200,45 @@ export default function ProjectDetailsClient({
 
     setAuthenticated(true);
     void loadData();
+    void loadIntelligenceReports();
   }, [projectId, router]);
+
+
+  async function loadIntelligenceReports() {
+    try {
+      setIntelligenceLoading(true);
+      setIntelligenceError("");
+      const reports = await apiFetch<IntelligenceReport[]>(
+        `/projects/${projectId}/requirements/intelligence`
+      );
+      setIntelligenceReports(reports);
+    } catch (err) {
+      setIntelligenceError(
+        err instanceof Error ? err.message : "Failed to load intelligence reports"
+      );
+    } finally {
+      setIntelligenceLoading(false);
+    }
+  }
+
+  async function runRequirementIntelligence() {
+    try {
+      setIntelligenceRunning(true);
+      setIntelligenceError("");
+      const report = await apiFetch<IntelligenceReport>(
+        `/projects/${projectId}/requirements/analyze`,
+        { method: "POST" }
+      );
+      setIntelligenceReports((prev) => [report, ...prev]);
+      setSelectedIntelligenceReport(report);
+    } catch (err) {
+      setIntelligenceError(
+        err instanceof Error ? err.message : "Requirement intelligence analysis failed"
+      );
+    } finally {
+      setIntelligenceRunning(false);
+    }
+  }
 
   async function uploadDocument(file: File) {
     try {
@@ -543,6 +633,84 @@ export default function ProjectDetailsClient({
           )}
         </section>
 
+
+        <section className="mb-10 rounded-2xl border border-violet-500/20 bg-gradient-to-br from-[#171323] to-[#111118] p-6">
+          <div className="flex flex-wrap items-start justify-between gap-5">
+            <div className="flex items-start gap-4">
+              <div className="rounded-xl bg-violet-500/15 p-3 text-violet-300">
+                <Sparkles size={24} />
+              </div>
+              <div>
+                <h2 className="text-2xl font-semibold">Requirement Intelligence</h2>
+                <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-400">
+                  Analyze requirement quality, ambiguity, duplicate specifications, and testability.
+                  Reports are advisory snapshots and never modify your requirement records.
+                </p>
+              </div>
+            </div>
+            <button
+              disabled={intelligenceRunning || requirements.length === 0}
+              onClick={() => void runRequirementIntelligence()}
+              className="flex items-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-medium hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {intelligenceRunning ? (
+                <Loader2 size={17} className="animate-spin" />
+              ) : (
+                <BrainCircuit size={17} />
+              )}
+              {intelligenceRunning ? "Analyzing requirements..." : "Run AI Intelligence"}
+            </button>
+          </div>
+
+          {intelligenceError && (
+            <div className="mt-5 flex items-start gap-3 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-300">
+              <AlertCircle size={16} className="mt-0.5 shrink-0" />
+              <span>{intelligenceError}</span>
+              <button onClick={() => setIntelligenceError("")} className="ml-auto underline">Dismiss</button>
+            </div>
+          )}
+
+          {intelligenceLoading ? (
+            <div className="mt-6 flex items-center gap-2 text-sm text-zinc-500">
+              <Loader2 size={16} className="animate-spin" /> Loading saved reports...
+            </div>
+          ) : intelligenceReports.length === 0 ? (
+            <div className="mt-6 rounded-xl border border-dashed border-white/10 p-6 text-center">
+              <SearchCheck size={28} className="mx-auto mb-3 text-zinc-600" />
+              <p className="font-medium text-zinc-300">No intelligence reports yet</p>
+              <p className="mt-1 text-sm text-zinc-500">
+                Run an analysis when this project has extracted requirements.
+              </p>
+            </div>
+          ) : (
+            <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {intelligenceReports.map((report) => (
+                <button
+                  key={report.id}
+                  onClick={() => setSelectedIntelligenceReport(report)}
+                  className="text-left rounded-xl border border-white/10 bg-[#09090d]/70 p-5 transition hover:border-violet-500/40 hover:bg-violet-500/5"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-xs text-zinc-500">Report #{report.id}</span>
+                    <span className={`rounded-full px-3 py-1 text-sm font-semibold ${
+                      report.overall_score >= 80
+                        ? "bg-emerald-500/10 text-emerald-300"
+                        : report.overall_score >= 60
+                        ? "bg-amber-500/10 text-amber-300"
+                        : "bg-red-500/10 text-red-300"
+                    }`}>{report.overall_score}/100</span>
+                  </div>
+                  <p className="mt-3 line-clamp-3 text-sm leading-6 text-zinc-300">{report.summary}</p>
+                  <p className="mt-4 text-xs text-zinc-500">
+                    {report.results.findings.length} findings · {report.results.quality_scores.length} scored · {new Date(report.created_at).toLocaleString()}
+                  </p>
+                  <span className="mt-3 inline-block text-xs font-medium text-violet-300">View report →</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+
         <section className="rounded-2xl border border-white/[0.08] bg-[#111118] p-6">
           <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -787,6 +955,118 @@ export default function ProjectDetailsClient({
             </div>
           )}
         </section>
+
+
+        {selectedIntelligenceReport && (
+          <div
+            className="fixed inset-0 z-50 overflow-y-auto bg-black/80 p-4 sm:p-8"
+            onClick={() => setSelectedIntelligenceReport(null)}
+          >
+            <div
+              className="mx-auto max-w-5xl rounded-2xl border border-white/10 bg-[#111118] p-6 sm:p-8"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <p className="text-sm text-violet-300">Nexora Intelligence · Report #{selectedIntelligenceReport.id}</p>
+                  <h2 className="mt-2 text-2xl font-semibold">Requirement Quality Analysis</h2>
+                  <p className="mt-2 text-sm text-zinc-500">
+                    {selectedIntelligenceReport.model_name} · {new Date(selectedIntelligenceReport.created_at).toLocaleString()}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setSelectedIntelligenceReport(null)}
+                  className="rounded-lg border border-white/10 p-2 text-zinc-400 hover:text-white"
+                  aria-label="Close report"
+                ><X size={18} /></button>
+              </div>
+
+              <div className="mt-6 grid gap-4 sm:grid-cols-3">
+                <div className="rounded-xl border border-white/10 bg-[#09090d] p-5">
+                  <p className="text-sm text-zinc-500">Overall quality</p>
+                  <p className="mt-2 text-3xl font-semibold text-violet-300">{selectedIntelligenceReport.overall_score}<span className="text-base text-zinc-500">/100</span></p>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-[#09090d] p-5">
+                  <p className="text-sm text-zinc-500">Findings</p>
+                  <p className="mt-2 text-3xl font-semibold">{selectedIntelligenceReport.results.findings.length}</p>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-[#09090d] p-5">
+                  <p className="text-sm text-zinc-500">Requirements scored</p>
+                  <p className="mt-2 text-3xl font-semibold">{selectedIntelligenceReport.results.quality_scores.length}</p>
+                </div>
+              </div>
+
+              <div className="mt-6 rounded-xl border border-white/10 bg-[#09090d] p-5">
+                <h3 className="font-semibold">Executive summary</h3>
+                <p className="mt-3 text-sm leading-6 text-zinc-300">{selectedIntelligenceReport.results.summary || selectedIntelligenceReport.summary}</p>
+              </div>
+
+              <div className="mt-8">
+                <h3 className="mb-4 flex items-center gap-2 text-lg font-semibold"><ShieldAlert size={19} className="text-amber-300" /> Findings & recommendations</h3>
+                {selectedIntelligenceReport.results.findings.length === 0 ? (
+                  <p className="rounded-xl border border-white/10 p-5 text-sm text-zinc-500">No findings returned for this analysis.</p>
+                ) : (
+                  <div className="space-y-3">
+                    {selectedIntelligenceReport.results.findings.map((finding, index) => (
+                      <article key={`${finding.requirement_id}-${finding.category}-${index}`} className="rounded-xl border border-white/10 bg-[#09090d] p-5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-full border border-white/10 px-3 py-1 text-xs text-violet-300">{finding.requirement_key}</span>
+                          <span className="rounded-full border border-white/10 px-3 py-1 text-xs text-zinc-400">{finding.category.replaceAll("_", " ")}</span>
+                          <span className={`rounded-full px-3 py-1 text-xs ${
+                            finding.severity === "high" ? "bg-red-500/10 text-red-300" :
+                            finding.severity === "medium" ? "bg-amber-500/10 text-amber-300" :
+                            "bg-blue-500/10 text-blue-300"
+                          }`}>{finding.severity} severity</span>
+                        </div>
+                        <h4 className="mt-3 font-medium">{finding.title}</h4>
+                        <p className="mt-2 text-sm leading-6 text-zinc-400">{finding.explanation}</p>
+                        <div className="mt-3 rounded-lg border-l-2 border-zinc-600 bg-white/[0.03] p-3">
+                          <p className="text-xs uppercase tracking-wide text-zinc-500">Evidence</p>
+                          <p className="mt-1 text-sm text-zinc-300">{finding.evidence}</p>
+                        </div>
+                        <div className="mt-3">
+                          <p className="text-xs uppercase tracking-wide text-emerald-400">Suggested improvement</p>
+                          <p className="mt-1 text-sm leading-6 text-zinc-300">{finding.recommendation}</p>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-8">
+                <h3 className="mb-4 text-lg font-semibold">Requirement quality scores</h3>
+                <div className="overflow-x-auto rounded-xl border border-white/10">
+                  <table className="w-full min-w-[720px] text-left text-sm">
+                    <thead className="bg-white/[0.04] text-zinc-400">
+                      <tr>
+                        <th className="p-3">Requirement</th><th className="p-3">Clarity /30</th><th className="p-3">Testability /30</th><th className="p-3">Completeness /20</th><th className="p-3">Specificity /20</th><th className="p-3">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedIntelligenceReport.results.quality_scores.map((quality) => (
+                        <tr key={quality.requirement_id} className="border-t border-white/10">
+                          <td className="p-3"><span className="text-violet-300">{quality.requirement_key}</span><p className="mt-1 text-xs text-zinc-500">{quality.improvement_suggestion}</p></td>
+                          <td className="p-3">{quality.clarity}</td><td className="p-3">{quality.testability}</td><td className="p-3">{quality.completeness}</td><td className="p-3">{quality.specificity}</td>
+                          <td className="p-3"><span className={`rounded-md px-2 py-1 font-semibold ${
+                            quality.total >= 80 ? "bg-emerald-500/10 text-emerald-300" :
+                            quality.total >= 60 ? "bg-amber-500/10 text-amber-300" :
+                            "bg-red-500/10 text-red-300"
+                          }`}>{quality.total}/100</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <p className="mt-6 text-xs text-zinc-500">
+                This report is an AI-generated advisory snapshot. It does not alter requirement records or replace human review.
+              </p>
+              <button onClick={() => setSelectedIntelligenceReport(null)} className="mt-5 rounded-xl border border-white/10 px-5 py-3 text-sm hover:bg-white/5">Close report</button>
+            </div>
+          </div>
+        )}
 
         {historyRequirement && (
           <div
